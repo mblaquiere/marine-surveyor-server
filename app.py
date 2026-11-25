@@ -143,7 +143,13 @@ def prepare_image(path, max_width=1200):
     """
     Turn a photo the right way up, and shrink it if it is wider than the page
     can use. Returns a path to use in the document -- the original if nothing
-    needed doing, otherwise a new temporary file.
+    needed doing, otherwise a new temporary file -- or None if the file is not
+    a picture that can be opened.
+
+    None rather than the original path: handing back a file Pillow could not
+    read only moved the failure into doc.render, where it became a 500 and
+    the whole report was lost for one bad photograph. The caller leaves that
+    frame empty instead.
 
     Phones almost never rotate the pixels when you turn the camera. They write
     the pixels the way the sensor saw them and add an EXIF orientation tag
@@ -174,8 +180,8 @@ def prepare_image(path, max_width=1200):
             upright.save(prepared, format='JPEG', quality=85)
             return prepared
     except Exception as e:
-        print(f"[⚠️] Image prepare failed for {path}: {e}", flush=True)
-    return path
+        print(f"[⚠️] Image prepare failed for {path}: {e}; frame left empty", flush=True)
+    return None
 
 
 @app.route('/generate_report', methods=['POST'])
@@ -245,7 +251,9 @@ def generate_report():
             file.save(temp_path)
 
             temp_path = prepare_image(temp_path)
-            context[field_name] = InlineImage(doc, temp_path, width=Inches(4.5))
+            context[field_name] = (
+                InlineImage(doc, temp_path, width=Inches(4.5)) if temp_path else ""
+            )
 
         elif base + '_base64' in form:
             print(f"[🧬] Decoding base64 for {field_name}", flush=True)
@@ -255,7 +263,9 @@ def generate_report():
                 with open(temp_path, 'wb') as handle:
                     handle.write(data)
                 temp_path = prepare_image(temp_path)
-                context[field_name] = InlineImage(doc, temp_path, width=Inches(4.5))
+                context[field_name] = (
+                    InlineImage(doc, temp_path, width=Inches(4.5)) if temp_path else ""
+                )
             except Exception as e:
                 print(f"[⚠️] Failed to decode base64 for {field_name}: {e}", flush=True)
 
@@ -295,8 +305,9 @@ def generate_report():
                 # Narrower than the walk-round photographs at 4.5". A finding
                 # photograph is a detail shot sitting under one line of text,
                 # not a plate.
-                photo = InlineImage(doc, ready, width=Inches(3.0))
-                print(f"[📸] {field} attached", flush=True)
+                if ready:
+                    photo = InlineImage(doc, ready, width=Inches(3.0))
+                    print(f"[📸] {field} attached", flush=True)
             items.append({"text": text, "photo": photo})
         context[f"{sev}_findings_items"] = items
 
