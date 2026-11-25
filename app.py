@@ -8,7 +8,7 @@ import tempfile
 import subprocess
 from flask import Flask, g, request, send_file
 from werkzeug.exceptions import RequestEntityTooLarge
-from docxtpl import DocxTemplate, InlineImage
+from docxtpl import DocxTemplate, InlineImage, Listing
 from jinja2 import Environment
 from docx.shared import Inches
 from PIL import Image, ImageOps
@@ -84,21 +84,29 @@ def _report_key_is_valid(provided):
         return False
     return hmac.compare_digest(provided, REPORT_API_KEY)
 
-# ---- Custom filters ----
-def nl2br(value):
-    """Convert newlines into Word line breaks for docxtpl (kept for optional use)."""
-    if value is None:
-        return ""
-    from docxtpl import RichText  # local import to avoid issues on some envs
-    text = str(value)
-    parts = text.split('\n')
-    rt = RichText()
-    for i, part in enumerate(parts):
-        rt.add(part)
-        if i < len(parts) - 1:
-            rt.add('\n')  # real Word line break
-    return rt
-# --------------------------
+def _keep_line_breaks(context):
+    """Let a field the owner typed on several lines print on several lines.
+
+    A plain string goes into the document as one run of text, and Word does not
+    break a line at a newline character, so a three-paragraph Survey Overview
+    printed as one paragraph. docxtpl's Listing escapes the text and turns each
+    newline into a line break inside the same run, so the template's font and
+    size carry through.
+
+    Before wrapping, Windows and old Mac line endings become plain newlines, so
+    one break is one break and not two. A tab becomes a space in every field:
+    Listing would print a real tab, which jumps to the next tab stop, and a
+    plain string would carry a tab character Word shows unpredictably.
+
+    Only strings that hold a break are wrapped. The *_findings fields are left
+    alone: they are split into one finding per line further up, and the
+    template never prints them whole.
+    """
+    for key, value in list(context.items()):
+        if not isinstance(value, str) or key.endswith('_findings'):
+            continue
+        text = value.replace('\r\n', '\n').replace('\r', '\n').replace('\t', ' ')
+        context[key] = Listing(text) if '\n' in text else text
 
 def _split_to_lines(value):
     """
@@ -280,10 +288,11 @@ def generate_report():
           "ftr:", len(context.get("ftr_findings_list", [])),
           flush=True)
 
+    _keep_line_breaks(context)
 
-    # Jinja environment (nl2br available for other fields if you want)
+    # Autoescape so a & or < the owner typed reaches the page as typed rather
+    # than breaking the document's XML. A Listing escapes its own text.
     env = Environment(autoescape=True)
-    env.filters["nl2br"] = nl2br
 
     # Render with context and custom env
     doc.render(context, jinja_env=env)
