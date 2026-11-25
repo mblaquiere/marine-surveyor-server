@@ -1,6 +1,23 @@
+# Every package pinned, so a deploy installs exactly what the tests ran on.
+# Taken from `pip freeze` in a venv built from this file on Python 3.9.6, the
+# nearest the Mac had to the Dockerfile's 3.11, on 25 November 2026.
+# importlib_metadata and zipp are there because Flask asks for them below
+# Python 3.10; they do nothing on a newer one.
+# Change a version here only together with a test run on the new one.
+blinker==1.9.0
+click==8.1.8
+docxtpl==0.10.5
 Flask==3.0.3
 gunicorn==21.2.0
+importlib_metadata==8.7.1
+itsdangerous==2.2.0
+Jinja2==3.1.6
+lxml==6.1.3
+MarkupSafe==3.0.4
+packaging==26.3
+pillow==11.3.0
+python-docx==1.2.0
+six==1.17.0
+typing_extensions==4.16.0
 Werkzeug==3.0.3
-docxtpl==0.10.5
-Pillow
-python-docx
+zipp==3.23.1

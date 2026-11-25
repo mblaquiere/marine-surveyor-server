@@ -39,6 +39,59 @@ LEAST_DATE_KEYS = 200
 
 MONITOR_LEGEND = "MONITOR FINDINGS:"
 
+# What the owner app sends, typed in here so a template that loses one is
+# refused rather than printing a report with a hole in it. Nothing in the app
+# fails when a placeholder is gone: the field is sent and lands nowhere.
+#
+# The frames come from lib/Data/survey_photo_slots.dart in the app, each sent
+# as <slot>_photo. The fields come from _fieldsFromTheRecord in
+# lib/utils/owner_report_mapper.dart, plus survey_date, which the same file
+# sets. Change these when either file changes.
+REQUIRED_FRAMES = (
+    "vessel_photo",
+    "port_side_photo",
+    "starboard_side_photo",
+    "bow_deck_photo",
+    "main_deck_photo",
+    "salon_photo",
+    "galley_photo",
+    "fwd_head_photo",
+    "cabin_01_photo",
+    "cabin_02_photo",
+    "cabin_03_photo",
+    "signature_photo",
+)
+
+REQUIRED_FIELDS = (
+    "vessel_name",
+    "vessel_make",
+    "vessel_model",
+    "vessel_year",
+    "vessel_manufacturer",
+    "vessel_designer",
+    "vessel_hin",
+    "vessel_uscg_number",
+    "vessel_uscg_expiry",
+    "vessel_hailing_port",
+    "vessel_service_area",
+    "vessel_loa",
+    "vessel_beam",
+    "vessel_draft",
+    "vessel_displacement",
+    "vessel_ballast",
+    "survey_number",
+    "survey_type",
+    "survey_conditions",
+    "survey_overview",
+    "location_of_survey",
+    "present_at_survey",
+    "weather",
+    "survey_date",
+    "client_name",
+    "client_address",
+    "client_email",
+)
+
 
 def read(path):
     with zipfile.ZipFile(path) as zf:
@@ -80,6 +133,10 @@ def problems(plain):
             "the Monitor definition is missing from Findings Definitions -- "
             "run add_monitor_block.py"
         )
+
+    for name in REQUIRED_FRAMES + REQUIRED_FIELDS:
+        if name not in found:
+            out.append(f"the template has lost {{{{ {name} }}}}; the app sends it")
 
     return out, found, dates
 
@@ -141,7 +198,10 @@ def main():
         )
         sys.exit(1)
 
-    print(f"{sys.argv[1]}: six findings blocks, photographs, {dates} dates.")
+    print(
+        f"{sys.argv[1]}: six findings blocks, photographs, {dates} dates, "
+        f"{len(REQUIRED_FRAMES)} frames and {len(REQUIRED_FIELDS)} fields."
+    )
 
     if len(sys.argv) == 3 and not compare_app_keys(keys_found, sys.argv[2]):
         sys.exit(1)

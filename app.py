@@ -119,6 +119,25 @@ def _split_to_lines(value):
     return lines if lines else ["None Observed"]
 
 
+SEVERITIES = ("aa", "a", "b", "c", "monitor", "ftr")
+
+
+def _findings_printed(value):
+    """How many findings a block printed. "None Observed" is none."""
+    text = "" if value is None else str(value)
+    return len([ln for ln in text.split('\n') if ln.strip()])
+
+
+def _findings_header(counts):
+    """X-Report-Findings, so the app can see what reached the report.
+
+    The app knows how many findings it sent in each block. Before this, the
+    only way to learn how many the report printed was to open it and count,
+    which is how a whole Monitor block went missing for a week.
+    """
+    return ";".join(f"{sev}={counts.get(sev, 0)}" for sev in SEVERITIES)
+
+
 
 def prepare_image(path, max_width=1200):
     """
@@ -247,10 +266,12 @@ def generate_report():
     # SV Liquid are monitor. Without it the report omits three quarters of what
     # a walk turned up. Harmless on the older template, which has no block to
     # loop over it; the owner template has one.
-    for sev in ("aa", "a", "b", "c", "monitor", "ftr"):
+    findings_counts = {}
+    for sev in SEVERITIES:
         key = f"{sev}_findings"
         lines = _split_to_lines(context.get(key))
         context[f"{sev}_findings_list"] = lines
+        findings_counts[sev] = _findings_printed(context.get(key))
 
         # The same findings, each able to carry a photograph.
         #
@@ -279,14 +300,8 @@ def generate_report():
             items.append({"text": text, "photo": photo})
         context[f"{sev}_findings_items"] = items
 
-    # Debug: verify counts incl. FTR
-    print("[lists] aa:", len(context.get("aa_findings_list", [])),
-          "a:", len(context.get("a_findings_list", [])),
-          "monitor:", len(context.get("monitor_findings_list", [])),
-          "b:", len(context.get("b_findings_list", [])),
-          "c:", len(context.get("c_findings_list", [])),
-          "ftr:", len(context.get("ftr_findings_list", [])),
-          flush=True)
+    findings_header = _findings_header(findings_counts)
+    print(f"[lists] {findings_header}", flush=True)
 
     _keep_line_breaks(context)
 
@@ -336,12 +351,14 @@ def generate_report():
                     pdf_bytes = f.read()
 
                 print(f"[✅] PDF generated: {pdf_path}", flush=True)
-                return send_file(
+                response = send_file(
                     io.BytesIO(pdf_bytes),
                     as_attachment=True,
                     download_name="report.pdf",
                     mimetype="application/pdf",
                 )
+                response.headers["X-Report-Findings"] = findings_header
+                return response
             except Exception as e:
                 print(f"[❌] PDF generation failed: {e}. Falling back to DOCX.", flush=True)
                 # fall through to DOCX return below
@@ -350,12 +367,14 @@ def generate_report():
         with open(docx_path, "rb") as f:
             docx_bytes = f.read()
 
-        return send_file(
+        response = send_file(
             io.BytesIO(docx_bytes),
             as_attachment=True,
             download_name="report.docx",
             mimetype="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         )
+        response.headers["X-Report-Findings"] = findings_header
+        return response
 
 
 @app.route('/health')
