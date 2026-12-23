@@ -104,6 +104,24 @@ pip install -r requirements.txt
 python3 app.py
 ```
 
+That needs Python 3.11 or newer, which the Mac's own is not.
+
+## Running the tests
+
+In the image Render builds, so the Python, the packages and the LibreOffice are
+the live ones. Docker Desktop must be running:
+
+```
+docker build -t marine-surveyor-server .
+docker run --rm -v "$PWD/tests:/app/tests:ro" \
+    -v "$PWD/requirements-dev.txt:/app/requirements-dev.txt:ro" \
+    marine-surveyor-server sh -c \
+    "pip install -q -r requirements-dev.txt && python -m pytest -p no:cacheprovider tests"
+```
+
+`app.py` is copied into the image, so build again after changing it. The tests
+use a made-up key and read no `.env`.
+
 Note the pinned versions. docxtpl is held at 0.10.5, which leaves a tab
 character alone rather than turning it into a Word tab — the template works
 around that with columns rather than tab stops.

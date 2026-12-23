@@ -23,6 +23,13 @@ app = Flask(__name__)
 # 502, which it cannot.
 app.config['MAX_CONTENT_LENGTH'] = 64 * 1024 * 1024
 
+# How large one form field that is not a file may be. Flask 3.1 refuses one
+# over 500,000 bytes unless told otherwise; before it there was no limit. The
+# app sends its photographs as files, but this server still reads one sent as
+# text (*_base64), and a photograph as text is past that. So a field may be as
+# large as the whole report, as it could be before.
+app.config['MAX_FORM_MEMORY_SIZE'] = app.config['MAX_CONTENT_LENGTH']
+
 
 @app.errorhandler(RequestEntityTooLarge)
 def _report_too_large(_error):
