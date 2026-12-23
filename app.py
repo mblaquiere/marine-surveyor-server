@@ -3,8 +3,11 @@ import os
 import io
 import base64
 import hmac
+import pathlib
 import re
+import signal
 import tempfile
+import threading
 import subprocess
 from flask import Flask, g, request, send_file
 from werkzeug.exceptions import RequestEntityTooLarge
@@ -203,6 +206,66 @@ def prepare_image(path, max_width=1200):
     return None
 
 
+# Well past any real conversion. Without a limit a LibreOffice that hangs holds
+# its thread until Render kills the whole instance.
+CONVERSION_SECONDS = 120
+
+# One LibreOffice at a time. Each run has its own profile, so two together
+# would work, but each takes a large part of the 512 MB this server has. The
+# live server is one process with four threads, so a lock in it is enough.
+_one_conversion = threading.Lock()
+
+
+def _convert_to_pdf(docx_path, out_dir):
+    """Run LibreOffice on a Word file. The PDF lands in out_dir.
+
+    Two runs that share a profile folder cannot run together: the second
+    fails, and its report used to come back as Word. So each has its own,
+    inside out_dir, which the caller removes.
+    """
+    profile = pathlib.Path(out_dir, "profile").as_uri()
+    with _one_conversion:
+        # The time limit starts here, not while waiting for the lock.
+        return _run_to_the_end(
+            [
+                "libreoffice",
+                f"-env:UserInstallation={profile}",
+                "--headless",
+                "--convert-to", "pdf",
+                "--outdir", out_dir,
+                docx_path,
+            ],
+            CONVERSION_SECONDS,
+        )
+
+
+def _run_to_the_end(command, seconds):
+    """subprocess.run with a time limit that stops everything it started.
+
+    `libreoffice` starts a second program, soffice.bin, which does the work.
+    subprocess.run stops only the first, so one that hung would stay, holding
+    its memory, after its report had been answered. The two share a process
+    group of their own, and the group is what is stopped.
+    """
+    process = subprocess.Popen(
+        command,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    )
+    with process:
+        try:
+            stdout, stderr = process.communicate(timeout=seconds)
+        except BaseException:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            raise
+    return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+
+
 @app.route('/generate_report', methods=['POST'])
 def generate_report():
     if not _report_key_is_valid(request.headers.get('X-Report-Key')):
@@ -351,21 +414,7 @@ def generate_report():
         if requested_format == "pdf":
             pdf_path = os.path.join(temp_dir, "report.pdf")
             try:
-                result = subprocess.run(
-                    [
-                        "libreoffice",
-                        "--headless",
-                        "--convert-to", "pdf",
-                        "--outdir", temp_dir,
-                        docx_path
-                    ],
-                    capture_output=True,
-                    text=True,
-                    # Without this a LibreOffice that hangs holds the worker
-                    # until Render kills the whole instance. Two minutes is
-                    # well past any real conversion.
-                    timeout=120,
-                )
+                result = _convert_to_pdf(docx_path, temp_dir)
 
                 print("[📄] LibreOffice stdout:\n", result.stdout, flush=True)
                 print("[⚠️] LibreOffice stderr:\n", result.stderr, flush=True)

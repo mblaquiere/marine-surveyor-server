@@ -58,8 +58,8 @@ def test_check_refuses_a_template_that_lost_what_the_app_sends(tmp_path, placeho
 
 @pytest.mark.parametrize("fmt", ["docx", "pdf"])
 def test_findings_header_counts_empty_blocks_as_none(client, post_report, fmt):
-    # No LibreOffice here, so a PDF request falls back to Word, which is the
-    # second of the two returns.
+    # The two returns: a PDF, and a Word file. Where there is no LibreOffice the
+    # PDF request falls back to Word.
     response = post_report({"aa_findings": "", "b_findings": "  \n "}, fmt=fmt)
     assert response.status_code == 200
     assert response.headers["X-Report-Findings"] == "aa=0;a=0;b=0;c=0;monitor=0;ftr=0"
