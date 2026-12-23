@@ -30,9 +30,21 @@ app.config['MAX_CONTENT_LENGTH'] = 64 * 1024 * 1024
 # large as the whole report, as it could be before.
 app.config['MAX_FORM_MEMORY_SIZE'] = app.config['MAX_CONTENT_LENGTH']
 
+# How many fields and files one report may have. Unless told otherwise it is
+# 1,000. A report sends about 524, two more for each item the owner added and
+# one for each photograph.
+app.config['MAX_FORM_PARTS'] = 5000
+
 
 @app.errorhandler(RequestEntityTooLarge)
 def _report_too_large(_error):
+    # The same 413 stands for two limits. A report within the size limit was
+    # refused for its number of parts, and taking photographs off for their
+    # size is the wrong advice for that.
+    size = request.content_length
+    if size is not None and size <= app.config['MAX_CONTENT_LENGTH']:
+        print("[📦] Refused a report with too many parts", flush=True)
+        return {"error": "That report has too many separate entries to build."}, 413
     print("[📦] Refused a report over the size limit", flush=True)
     return {"error": "That report is too large to build."}, 413
 
